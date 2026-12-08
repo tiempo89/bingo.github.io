@@ -931,6 +931,25 @@
     margin-top: 14px;
   }
   .modal-actions .btn { flex: 1; }
+  .print-options { display: grid; gap: 6px; }
+  .print-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .print-option:hover { border-color: var(--color-unassigned); }
+  .print-option input { accent-color: var(--color-unassigned); }
+  .print-option .print-count {
+    margin-left: auto;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .print-note { margin: 10px 0 0; }
   .btn-modal-reset {
     background: transparent;
     border: 1px solid var(--border);
@@ -1078,6 +1097,13 @@
     .cell.placed.lost { opacity: 0.5 !important; }
     /* Un filtro activo en pantalla no debe atenuar la hoja impresa */
     .cell.dim { opacity: 1 !important; }
+    /* El filtro del diálogo oculta las demás celdas sin moverlas de su lugar. */
+    body[data-print-filter] .cell:not(.print-match) {
+      color: transparent !important;
+      font-size: 0 !important;
+      background: transparent !important;
+      box-shadow: none !important;
+    }
     /* Tampoco viajan a papel los adornos de interacción. */
     .cell, .cell.search, .cell.selected { outline: none !important; }
     .cell.selected::after { display: none !important; }
@@ -1440,7 +1466,7 @@
             <strong>Exportar CSV:</strong> guarda el registro con personas, estados y cobros.<br>
             <strong>Cargar CSV:</strong> restaura un registro desde un CSV exportado.<br>
             <strong>Respaldo JSON:</strong> guarda y restaura la partida completa, personas incluidas, sin ambigüedad de formato.<br>
-            <strong>Imprimir:</strong> abre el diálogo para imprimir o guardar como PDF.
+            <strong>Imprimir:</strong> abre una ventana para elegir qué números imprimir (todos, registrados, restantes, falta cobrar, vendidos, efectivo o transferencia) y después el diálogo para guardar como PDF.
           </p>
         </div>
       </div>
@@ -1683,6 +1709,38 @@
       <div class="modal-actions">
         <button class="btn btn-modal-reset" id="modal-reset">Quitar entrega</button>
         <button class="btn btn-primary" id="modal-save">Guardar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+  <!-- ===== HTML 06 · DIÁLOGO DE OPCIONES DE IMPRESIÓN
+       Función: elegir qué números van al papel antes de abrir el diálogo nativo.
+       Vínculos: CSS 15/18; JS 17 aplica la selección y JS 09 aporta los
+       predicados y los contadores compartidos con los badges de HTML 03. -->
+<div class="modal-overlay" id="print-overlay" role="dialog" aria-modal="true" aria-labelledby="print-modal-title">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="print-modal-title">Opciones de impresión</div>
+      <button class="modal-close" id="print-close" aria-label="Cerrar">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-section">
+        <div class="modal-section-title">Números a imprimir</div>
+        <div class="print-options" role="group" aria-label="Números a imprimir">
+          <label class="print-option"><input type="checkbox" id="print-all" checked> Todos los números <span class="print-count" id="print-count-all">1000</span></label>
+          <label class="print-option"><input type="checkbox" class="print-filter-opt" value="registered"> Registrados <span class="print-count" id="print-count-registered">0</span></label>
+          <label class="print-option"><input type="checkbox" class="print-filter-opt" value="remaining"> Restantes <span class="print-count" id="print-count-remaining">1000</span></label>
+          <label class="print-option"><input type="checkbox" class="print-filter-opt" value="debt"> Falta cobrar <span class="print-count" id="print-count-debt">0</span></label>
+          <label class="print-option"><input type="checkbox" class="print-filter-opt" value="sold"> Vendidos <span class="print-count" id="print-count-sold">0</span></label>
+          <label class="print-option"><input type="checkbox" class="print-filter-opt" value="cash"> Efectivo <span class="print-count" id="print-count-cash">0</span></label>
+          <label class="print-option"><input type="checkbox" class="print-filter-opt" value="transfer"> Transferencia <span class="print-count" id="print-count-transfer">0</span></label>
+        </div>
+        <p class="hint print-note">Podés marcar varias opciones: se imprimen los números que cumplan cualquiera de ellas. Si no marcás ninguna, se imprimen todos.</p>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-modal-reset" id="print-cancel">Cancelar</button>
+        <button class="btn btn-primary" id="print-confirm">Imprimir / Guardar PDF</button>
       </div>
     </div>
   </div>
@@ -2076,6 +2134,28 @@
     cash: 'Efectivo',
     transfer: 'Transferencia'
   };
+  var PRINT_FILTER_KEYS = ['registered', 'remaining', 'debt', 'sold', 'cash', 'transfer'];
+
+  // 'sold' solo existe en los badges: la leyenda usaba el panel alternativo.
+  // El PDF necesita su nombre, pero sin alterar FILTER_LABELS.
+  function filterLabel(filter) {
+    return filter === 'sold' ? 'Vendidos' : (FILTER_LABELS[filter] || '');
+  }
+
+  // Un mismo predicado alimenta el atenuado de la grilla, los contadores y el
+  // papel: el filtro elegido al imprimir significa exactamente lo que se ve.
+  function matchesFilter(filter, isCalled, dist) {
+    var isDebt = !!dist && dist.st === 'placed' && dist.p === 'pending';
+    var isCash = !!dist && dist.st === 'placed' && dist.p === 'cash';
+    var isTransfer = !!dist && dist.st === 'placed' && dist.p === 'transfer';
+    if (filter === 'registered') return isCalled;
+    if (filter === 'remaining') return !isCalled;
+    if (filter === 'debt') return isDebt;
+    if (filter === 'sold') return isCash || isTransfer;
+    if (filter === 'cash') return isCash;
+    if (filter === 'transfer') return isTransfer;
+    return true;
+  }
 
   function render() {
     var lastCalled = state.numbers.length ? state.numbers[state.numbers.length - 1] : null;
@@ -2142,15 +2222,7 @@
       if (isCash) filterCounts.cash++;
       if (isTransfer) filterCounts.transfer++;
 
-      var isMatch =
-        activeFilter === 'registered' ? isCalled :
-        activeFilter === 'remaining' ? !isCalled :
-        activeFilter === 'debt' ? isDebt :
-        activeFilter === 'sold' ? isSold :
-        activeFilter === 'cash' ? isCash :
-        activeFilter === 'transfer' ? isTransfer :
-        true;
-      if (!isMatch) cell.classList.add('dim');
+      if (!matchesFilter(activeFilter, isCalled, dist)) cell.classList.add('dim');
 
       var tip = num;
       if (dist && person) {
@@ -2170,6 +2242,13 @@
     document.getElementById('count-sold').textContent = filterCounts.cash + filterCounts.transfer;
     document.getElementById('count-cash').textContent = filterCounts.cash;
     document.getElementById('count-transfer').textContent = filterCounts.transfer;
+    document.getElementById('print-count-all').textContent = MAX_TOTAL;
+    document.getElementById('print-count-registered').textContent = state.numbers.length;
+    document.getElementById('print-count-remaining').textContent = MAX_TOTAL - state.numbers.length;
+    document.getElementById('print-count-debt').textContent = filterCounts.debt;
+    document.getElementById('print-count-sold').textContent = filterCounts.cash + filterCounts.transfer;
+    document.getElementById('print-count-cash').textContent = filterCounts.cash;
+    document.getElementById('print-count-transfer').textContent = filterCounts.transfer;
     for (var f = 0; f < filterButtons.length; f++) {
       filterButtons[f].setAttribute(
         'aria-pressed',
@@ -3285,16 +3364,124 @@
   }
 
   // ===== JS 17 · IMPRIMIR / PDF =====
-  // Función: abre el diálogo de impresión; título y fecha los escribe render().
-  // Vínculos: HTML 02/04; CSS 18.
-  function printPDF() {
+  // Función: abre un diálogo para elegir qué números van al papel, los marca
+  // y abre el diálogo nativo de impresión. Título y fecha los escribe render().
+  // Vínculos: HTML 02/04/06; CSS 15/18; JS 09 matchesFilter y FILTER_LABELS.
+  var printOverlay = document.getElementById('print-overlay');
+  var printAll = document.getElementById('print-all');
+  var printOptionEls = document.querySelectorAll('.print-filter-opt');
+  var printFilters = [];
+  var printMetaBefore = null;
+  var lastFocusedBeforePrint = null;
+
+  function syncPrintOptions(fromAll) {
+    var i;
+    if (fromAll && printAll.checked) {
+      for (i = 0; i < printOptionEls.length; i++) printOptionEls[i].checked = false;
+      return;
+    }
+    var any = false;
+    for (i = 0; i < printOptionEls.length; i++) {
+      if (printOptionEls[i].checked) any = true;
+    }
+    // Nunca dejar el grupo vacío: sin opciones elegidas se imprimen todos.
+    printAll.checked = !any;
+  }
+
+  function openPrintDialog() {
     if (state.numbers.length === 0) {
       showToast('Sin datos', 'No hay números registrados para exportar.', 'error');
       return;
     }
-
-    setTimeout(function() { window.print(); }, 500);
+    clearPrintSelection();
+    lastFocusedBeforePrint = document.activeElement;
+    for (var i = 0; i < printOptionEls.length; i++) {
+      printOptionEls[i].checked = !!activeFilter && printOptionEls[i].value === activeFilter;
+    }
+    printAll.checked = !activeFilter;
+    printOverlay.classList.add('open');
+    var first = activeFilter ? printOptionEls[PRINT_FILTER_KEYS.indexOf(activeFilter)] : printAll;
+    (first || printAll).focus();
   }
+
+  function closePrintDialog() {
+    printOverlay.classList.remove('open');
+    if (lastFocusedBeforePrint && document.contains(lastFocusedBeforePrint)) {
+      lastFocusedBeforePrint.focus();
+    }
+    lastFocusedBeforePrint = null;
+  }
+
+  function applyPrintSelection() {
+    printFilters = [];
+    for (var f = 0; f < printOptionEls.length; f++) {
+      if (printOptionEls[f].checked) printFilters.push(printOptionEls[f].value);
+    }
+    var any = printFilters.length > 0;
+    var registered = existingNumbersMap();
+    var count = 0;
+    if (any) document.body.setAttribute('data-print-filter', printFilters.join(','));
+    else document.body.removeAttribute('data-print-filter');
+    for (var i = 0; i < cells.length; i++) {
+      var num = pad3(i);
+      var ok = !any || printFilters.some(function(filter) {
+        return matchesFilter(filter, !!registered[num], state.dist[num]);
+      });
+      cells[i].classList.toggle('print-match', ok);
+      if (ok) count++;
+    }
+    var nLabel = count === 1 ? 'número' : 'números';
+    var label = any
+      ? printFilters.map(filterLabel).join(' + ') + ': ' + count + ' ' + nLabel
+      : 'Todos los números: ' + count + ' ' + nLabel;
+    printMetaBefore = document.getElementById('print-meta').textContent;
+    document.getElementById('print-meta').textContent =
+      'Iniciada: ' + formatDate(state.startedAt) + ' · ' + label;
+  }
+
+  function clearPrintSelection() {
+    document.body.removeAttribute('data-print-filter');
+    for (var i = 0; i < cells.length; i++) cells[i].classList.remove('print-match');
+    if (printMetaBefore !== null) {
+      document.getElementById('print-meta').textContent = printMetaBefore;
+      printMetaBefore = null;
+    }
+  }
+
+  function confirmPrint() {
+    applyPrintSelection();
+    closePrintDialog();
+    setTimeout(function() { window.print(); }, 300);
+  }
+
+  printAll.addEventListener('change', function() { syncPrintOptions(true); });
+  for (var po = 0; po < printOptionEls.length; po++) {
+    printOptionEls[po].addEventListener('change', function() { syncPrintOptions(false); });
+  }
+  document.getElementById('print-close').addEventListener('click', closePrintDialog);
+  document.getElementById('print-cancel').addEventListener('click', closePrintDialog);
+  document.getElementById('print-confirm').addEventListener('click', confirmPrint);
+  printOverlay.addEventListener('click', function(e) {
+    if (e.target === printOverlay) closePrintDialog();
+  });
+  // El Tab no se escapa del diálogo, igual que en el modal de entrega.
+  printOverlay.addEventListener('keydown', function(e) {
+    if (e.key !== 'Tab') return;
+    var items = Array.prototype.slice.call(
+      printOverlay.querySelectorAll('button, input')
+    ).filter(function(el) { return !el.disabled && el.offsetParent !== null; });
+    if (!items.length) return;
+    var first = items[0];
+    var last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+  window.addEventListener('afterprint', clearPrintSelection);
 
   // ===== JS 18 · EVENTOS DEL DOM =====
   // Función: registra todos los listeners: entrega, personas, CSV, lista de
@@ -3360,7 +3547,7 @@
   document.getElementById('session-name').addEventListener('blur', flushSessionName);
   document.getElementById('btn-reset').addEventListener('click', resetAll);
   document.getElementById('btn-csv').addEventListener('click', exportCSV);
-  document.getElementById('btn-pdf').addEventListener('click', printPDF);
+  document.getElementById('btn-pdf').addEventListener('click', openPrintDialog);
 
   // Carga de CSV desde el input de archivo
   // El botón visible abre el selector; el input real queda fuera del tab order.
@@ -3416,13 +3603,15 @@
 
   // Atajo de teclado "/" para enfocar la búsqueda
   document.addEventListener('keydown', function(e) {
-    if (e.key === '/' && !modalOverlay.classList.contains('open') && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+    if (e.key === '/' && !modalOverlay.classList.contains('open') && !printOverlay.classList.contains('open') && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
       e.preventDefault();
       document.getElementById('deliver-input').focus();
     }
     // ESC para cerrar el modal
     if (e.key === 'Escape') {
-      if (modalOverlay.classList.contains('open')) {
+      if (printOverlay.classList.contains('open')) {
+        closePrintDialog();
+      } else if (modalOverlay.classList.contains('open')) {
         closeColorModal();
       } else {
         clearSelection();

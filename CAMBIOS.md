@@ -285,6 +285,14 @@ settings = { theme: 'light', customColors: [] }
 - **Verificación:** capturas de pantalla antes y después en claro, oscuro y con filtro activo: **pixel-idénticas** en los tres casos. Las declaraciones CSS efectivas de los selectores fusionados (incluidos los tres hover) son las mismas antes y después. El escenario de regresión de seis números, dos personas y seis filtros sigue siendo byte-idéntico a la línea base. `node --check` OK y cero errores de consola.
 - **Tamaño:** 158 913 bytes / 3 989 líneas / 72 funciones → 158 378 bytes / 3 980 líneas / 72 funciones.
 
+### Diálogo de opciones de impresión (2026-12-07)
+- **Qué:** «Imprimir / Guardar como PDF» abre primero una ventana para elegir qué números van al papel: **todos**, registrados, restantes, falta cobrar, vendidos, efectivo o transferencia. Se pueden marcar varias opciones a la vez; «Todos» y el resto se excluyen entre sí. El diálogo precarga el filtro activo de la grilla, atrapa el Tab, cierra con Escape o Cancelar y devuelve el foco al botón de origen.
+- **Por qué:** el usuario pidió elegir qué imprimir en vez de exportar siempre los 1000 números.
+- **Dónde:** HTML 06 (`#print-overlay`), CSS 15 y la regla `@media print` de CSS 18, JS 09 (`matchesFilter`, `filterLabel`, contadores compartidos) y JS 17 (`openPrintDialog`, `applyPrintSelection`, `clearPrintSelection`, `confirmPrint`). `FILTER_LABELS` se dejó intacto: `Vendidos` se nombra con un helper aparte.
+- **Cómo:** los mismos predicados de los seis badges deciden qué celdas reciben `.print-match`; en papel las demás conservan su casilla y posición 000-999, pero con el número y el color invisibles. `#print-meta` indica el filtro elegido y `afterprint` restaura el meta original. El diálogo nunca se imprime.
+- **Verificación:** RED con `modalExists=false`; después de la implementación, GREEN con apertura, foco, precarga del filtro, selección múltiple y limpieza. Matriz en el escenario de seis números: todos `000-009`, efectivo `001`, transferencia `002`, falta cobrar `003,006`, vendidos `001,002`, efectivo+transferencia `001,002`. PDF real generado con efectivo: solo `001`, meta «Efectivo: 1 número» y sin rastros del diálogo; con todos: los 1000 números. Partida real de 761 números: contadores 761/239/639/122/66/56 y 122 celdas al elegir efectivo+transferencia. Tab y Shift+Tab quedan dentro del diálogo, Escape devuelve el foco a `#btn-pdf`, el atajo `/` no roba el foco, `afterprint` limpia. La regresión de los seis filtros de la grilla sigue byte-idéntica a la línea base. `node --check` OK y cero errores de consola.
+- **Tamaño:** 158 378 bytes / 3 980 líneas / 72 funciones → 167 884 bytes / 4 169 líneas / 79 funciones.
+
 <!--
 Plantilla para nuevas entradas:
 
@@ -300,11 +308,11 @@ Plantilla para nuevas entradas:
 
 ## 6. Estado actual del archivo
 
-- **158 378 bytes**, **3 980 líneas**, **72 funciones**.
-- **Partida real del usuario (2026-12-03):** 751 números, 10 personas, todos ubicados; 27 efectivo, 35 transferencia, 689 pendientes.
+- **167 884 bytes**, **4 169 líneas**, **79 funciones**.
+- **Partida real del usuario (2026-12-06):** 761 números, 10 personas, todos ubicados; 66 efectivo, 56 transferencia, 639 pendientes.
 - Barra lateral con 4 tarjetas: **Datos de la partida**, **Registrar entrega** (rango + persona + estado + cobro + lista de personas con editor), **Buscar en la grilla**, **Números registrados** (lista con swatch, etiqueta y botones de editar/eliminar).
-- Header: seis píldoras-filtro — `N registrados`, `N restantes`, `N falta cobrar`, `N vendidos`, `N efectivo`, `N transferencia` — y el toggle de tema. Clic en una píldora atenúa las celdas que no cumplen, marca las que sí con un anillo del color de la píldora y muestra su nombre en la leyenda; segundo clic lo desactiva. En móvil los filtros van en una fila con scroll horizontal. Exportar CSV, cargar CSV, imprimir/PDF y reiniciar están en la tarjeta lateral "Datos de la partida".
-- Verificado con `node --check` y Chromium headless (cero errores de consola): migración v2, flujo de entrega completo, modal con grupos mixtos, `Sin asignar`, alta/borrado de color propio, CSV con `,` y con `;`, exportación con teléfono/dirección y personas sin números, los seis filtros del header con su atenuado y su impresión, la confirmación al pisar o quitar entregas, el banner de storage y la búsqueda en móvil.
+- Header: seis píldoras-filtro — `N registrados`, `N restantes`, `N falta cobrar`, `N vendidos`, `N efectivo`, `N transferencia` — y el toggle de tema. Clic en una píldora atenúa las celdas que no cumplen, marca las que sí con un anillo del color de la píldora y muestra su nombre en la leyenda; segundo clic lo desactiva. En móvil los filtros van en una fila con scroll horizontal. Exportar CSV, cargar CSV, imprimir/PDF y reiniciar están en la tarjeta lateral "Datos de la partida". «Imprimir/PDF» abre un diálogo para elegir qué categorías imprimir, con selección múltiple.
+- Verificado con `node --check` y Chromium headless (cero errores de consola): migración v2, flujo de entrega completo, modal con grupos mixtos, `Sin asignar`, alta/borrado de color propio, CSV con `,` y con `;`, exportación con teléfono/dirección y personas sin números, los seis filtros del header con su atenuado y su impresión, el diálogo de opciones de PDF y la impresión filtrada, la confirmación al pisar o quitar entregas, el banner de storage y la búsqueda en móvil.
 
 ---
 
@@ -372,8 +380,9 @@ Plantilla para nuevas entradas:
 | 53 | El atajo `/` robaba el foco del modal | El manejador global excluía `INPUT`/`TEXTAREA` pero no `SELECT`, y el modal abre enfocado en `#modal-series` | Corregido (el atajo se ignora mientras el modal está abierto) |
 | 54 | Fallar la lectura de un CSV no mostraba ningún aviso | `loadCSV` no tenía `reader.onerror`, a diferencia de `loadJSON` | Corregido (toast «Error al leer CSV — No se pudo leer el archivo.») |
 | 55 | Triángulo de selección casi invisible en tema oscuro | `border-top: 9px solid #0f172a` fijo, mientras el tema oscuro redefine `--slate-900` a blanco | Corregido (`border-top-color: var(--slate-900)`) |
-| 57 | Reglas CSS repetidas (redundancia estética, no funcional) | Declaraciones idénticas en selectores distintos y dos reglas `position: relative` sueltas | Corregido (selectores fusionados y propiedades movidas a las reglas base; capturas pixel-idénticas en claro, oscuro y con filtro) |
 | 56 | Adornos de pantalla se colaban en el PDF | Outline, triángulo de selección, toasts, banner de storage y modal no se ocultaban al imprimir | Corregido (reglas `@media print` dedicadas y `main { height: auto }`) |
+| 57 | Reglas CSS repetidas (redundancia estética, no funcional) | Declaraciones idénticas en selectores distintos y dos reglas `position: relative` sueltas | Corregido (selectores fusionados y propiedades movidas a las reglas base; capturas pixel-idénticas en claro, oscuro y con filtro) |
+| 58 | El PDF no permitía elegir qué números imprimir | «Imprimir / Guardar como PDF» llamaba a `window.print()` sin opciones: siempre salían los 1000 números | Corregido (diálogo con siete opciones, selección múltiple, mismos predicados que la grilla, meta con el filtro y limpieza en `afterprint`) |
 
 ---
 
@@ -392,7 +401,7 @@ Plantilla para nuevas entradas:
 
 ## 9. Roadmap pendiente
 
-- **F4 — Filtros (parcial):** los seis filtros rápidos del header ya cubren registrados / restantes / falta cobrar / vendidos / efectivo / transferencia, con atenuado, contadores, anillo del color de cada píldora y leyenda que nombra el filtro activo. Falta el filtro avanzado por **persona** y la búsqueda por rango.
+- **F4 — Filtros (parcial; impresión ya cubierta):** los seis filtros rápidos del header ya cubren registrados / restantes / falta cobrar / vendidos / efectivo / transferencia, con atenuado, contadores, anillo del color de cada píldora y leyenda que nombra el filtro activo. El PDF ya imprime solo las categorías elegidas en su propio diálogo. Falta el filtro avanzado por **persona** y la búsqueda por rango.
 - **F7 — Deshacer:** pila de acciones para entregas y cobros (el `confirm()` cubre el accidente, pero no reemplaza un undo real).
 - **F5 — Respaldo JSON: cumplido.** Exporta y restaura el estado completo con versión de formato, sanitiza personas/números/`dist` antes de commitear y pide confirmación con los conteos. El CSV queda como formato de intercambio y lectura, no como respaldo. Validado con un payload hostil (números repetidos, fuera de rango, colores rotos, personas fantasma).
 - **F6 — Accesibilidad: cumplido.** Grilla navegable por teclado con foco visible, modal que mueve/atrapa/devuelve el foco y que ya no pierde el foco con el atajo `/`, «Cargar CSV» y chips de paleta operables con Tab, Enter y Espacio. Queda como mejora menor revisar el contraste del anillo de foco en tema oscuro con la partida real cargada.
